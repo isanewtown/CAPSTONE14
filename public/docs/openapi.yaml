@@ -1,0 +1,1652 @@
+openapi: 3.0.3
+info:
+  title: Rizqi Motor API
+  version: 1.0.0
+  description: 'API backend website jual/beli/tukar tambah kendaraan bekas **UD. Rizqi Motor** (Kelompok
+    14, Capstone Framework Programming, ITN Malang).
+
+
+    **Konvensi**
+
+    - Base URL: `/api/v1`. Autentikasi: `Authorization: Bearer <token>` (Laravel Sanctum). Katalog kendaraan
+    bersifat publik.
+
+    - Response sukses: `{ "success": true, "data": ..., "meta": ... }`. Response error: `{ "success":
+    false, "message": "...", "errors": {...} }`.
+
+    - Pagination: `?page=1&per_page=12`. Upload file memakai `multipart/form-data`.
+
+    - Role: `customer` dan `admin`. Endpoint `/admin/*` hanya untuk admin.
+
+    - Tanpa payment gateway: pembayaran dicatat dan divalidasi manual oleh admin.
+
+    - Stok mengikuti data yang diinput admin (bukan pelacakan real-time otomatis).
+
+    '
+servers:
+- url: http://localhost:8000/api/v1
+  description: Laravel (lokal)
+- url: http://127.0.0.1:4010
+  description: Mock server (Prism)
+tags:
+- name: Auth
+  description: Registrasi, login, logout, profil
+- name: Kendaraan
+  description: Katalog publik
+- name: Booking
+  description: Booking kendaraan oleh customer
+- name: Transaksi Beli
+  description: Konfirmasi booking dan pembayaran
+- name: Pengajuan
+  description: Jual dan tukar tambah kendaraan customer
+- name: Notifikasi
+  description: Notifikasi status pesanan dan pengajuan
+- name: Admin
+  description: Endpoint khusus admin
+security:
+- bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      tags:
+      - Auth
+      summary: Registrasi customer baru
+      operationId: post_auth_register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      security: []
+      responses:
+        "201":
+          description: Akun dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/AuthData'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+      x-priority: P1
+  /auth/login:
+    post:
+      tags:
+      - Auth
+      summary: Login (customer atau admin)
+      operationId: post_auth_login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      security: []
+      responses:
+        "200":
+          description: Login berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/AuthData'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+      x-priority: P1
+  /auth/logout:
+    post:
+      tags:
+      - Auth
+      summary: Logout (hapus token aktif)
+      operationId: post_auth_logout
+      responses:
+        "200":
+          description: Logout berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+      x-priority: P1
+  /auth/me:
+    get:
+      tags:
+      - Auth
+      summary: Profil user yang sedang login
+      operationId: get_auth_me
+      responses:
+        "200":
+          description: Data profil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/User'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+      x-priority: P1
+  /kendaraan:
+    get:
+      tags:
+      - Kendaraan
+      summary: Katalog kendaraan (publik, tanpa login)
+      operationId: get_kendaraan
+      description: Pencarian dan filter katalog. Status stok mengikuti data yang diinput admin.
+      parameters:
+      - name: jenis_kendaraan
+        in: query
+        schema:
+          type: string
+          enum:
+          - mobil
+          - motor
+      - name: harga_min
+        in: query
+        schema:
+          type: integer
+          example: 10000000
+      - name: harga_max
+        in: query
+        schema:
+          type: integer
+          example: 50000000
+      - name: merk
+        in: query
+        schema:
+          type: string
+          example: Honda
+      - name: tahun
+        in: query
+        schema:
+          type: integer
+          example: 2020
+      - name: status_stok
+        in: query
+        schema:
+          type: string
+          enum:
+          - tersedia
+          - dibooking
+          - terjual
+      - name: q
+        in: query
+        description: Kata kunci merk/model
+        schema:
+          type: string
+      - name: sort
+        in: query
+        schema:
+          type: string
+          enum:
+          - terbaru
+          - harga_asc
+          - harga_desc
+          default: terbaru
+      - $ref: '#/components/parameters/PageParam'
+      - $ref: '#/components/parameters/PerPageParam'
+      security: []
+      responses:
+        "200":
+          description: Daftar kendaraan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Kendaraan'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+      x-priority: P1
+  /kendaraan/{id}:
+    get:
+      tags:
+      - Kendaraan
+      summary: Detail kendaraan (publik)
+      operationId: get_kendaraan_id
+      parameters:
+      - $ref: '#/components/parameters/IdPath'
+      security: []
+      responses:
+        "200":
+          description: Detail kendaraan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Kendaraan'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P1
+  /booking:
+    post:
+      tags:
+      - Booking
+      summary: Booking kendaraan
+      operationId: post_booking
+      description: Cek stok dulu. Jika `status_stok` = `tersedia`, booking dibuat dan stok berubah menjadi
+        `dibooking` (dalam satu DB transaction agar dua orang tidak bisa booking unit yang sama). Jika
+        tidak, balas 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingCreate'
+      responses:
+        "201":
+          description: Booking dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Booking'
+        "409":
+          $ref: '#/components/responses/StokHabis'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P1
+    get:
+      tags:
+      - Booking
+      summary: Riwayat booking milik sendiri
+      operationId: get_booking
+      parameters:
+      - $ref: '#/components/parameters/PageParam'
+      - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        "200":
+          description: Daftar booking
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Booking'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+      x-priority: P1
+  /booking/{id}/batal:
+    patch:
+      tags:
+      - Booking
+      summary: Batalkan booking
+      operationId: patch_booking_id_batal
+      description: Status booking jadi `dibatalkan`, stok kendaraan kembali `tersedia`.
+      parameters:
+      - $ref: '#/components/parameters/IdPath'
+      responses:
+        "200":
+          description: Booking dibatalkan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Booking'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P1
+  /transaksi-beli:
+    post:
+      tags:
+      - Transaksi Beli
+      summary: Konfirmasi booking (form pengiriman + metode bayar)
+      operationId: post_transaksi_beli
+      description: Membuat transaksi dari booking aktif. Status awal `menunggu_pembayaran`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransaksiCreate'
+      responses:
+        "201":
+          description: Transaksi dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/TransaksiBeli'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P1
+    get:
+      tags:
+      - Transaksi Beli
+      summary: Riwayat transaksi milik sendiri
+      operationId: get_transaksi_beli
+      parameters:
+      - $ref: '#/components/parameters/PageParam'
+      - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        "200":
+          description: Daftar transaksi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TransaksiBeli'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+      x-priority: P1
+  /transaksi-beli/{id}:
+    get:
+      tags:
+      - Transaksi Beli
+      summary: Detail transaksi + status pembayaran
+      operationId: get_transaksi_beli_id
+      parameters:
+      - $ref: '#/components/parameters/IdPath'
+      responses:
+        "200":
+          description: Detail transaksi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/TransaksiBeli'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P1
+  /transaksi-beli/{id}/pembayaran:
+    post:
+      tags:
+      - Transaksi Beli
+      summary: Upload bukti pembayaran (juga untuk upload ulang)
+      operationId: post_transaksi_beli_id_pembayaran
+      description: 'Membuat data pembayaran berstatus `menunggu_validasi` dan mengubah transaksi menjadi
+        `menunggu_validasi`. Tanpa payment gateway: validasi dilakukan manual oleh admin.'
+      parameters:
+      - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PembayaranUpload'
+      responses:
+        "201":
+          description: Bukti diterima
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Pembayaran'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P1
+  /pengajuan:
+    post:
+      tags:
+      - Pengajuan
+      summary: Ajukan jual kendaraan atau tukar tambah
+      operationId: post_pengajuan
+      description: '`target_kendaraan_id` wajib diisi jika `tipe_pengajuan` = `tukar_tambah`. Foto minimal
+        1 file.'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PengajuanCreate'
+      responses:
+        "201":
+          description: Pengajuan dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Pengajuan'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+      x-priority: P2
+    get:
+      tags:
+      - Pengajuan
+      summary: Riwayat pengajuan milik sendiri
+      operationId: get_pengajuan
+      parameters:
+      - $ref: '#/components/parameters/PageParam'
+      - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        "200":
+          description: Daftar pengajuan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Pengajuan'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+      x-priority: P2
+  /pengajuan/{id}:
+    get:
+      tags:
+      - Pengajuan
+      summary: Detail pengajuan + foto + riwayat penawaran
+      operationId: get_pengajuan_id
+      parameters:
+      - $ref: '#/components/parameters/IdPath'
+      responses:
+        "200":
+          description: Detail pengajuan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Pengajuan'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P2
+  /pengajuan/{id}/respon:
+    patch:
+      tags:
+      - Pengajuan
+      summary: Setuju atau tolak penawaran terakhir dari admin
+      operationId: patch_pengajuan_id_respon
+      description: 'Setuju: penawaran `disetujui`, pengajuan `deal` (tukar tambah: stok kendaraan tujuan
+        jadi `terjual`). Tolak: penawaran `ditolak`, pengajuan `batal`.'
+      parameters:
+      - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResponPenawaran'
+      responses:
+        "200":
+          description: Respon tersimpan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Pengajuan'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P2
+  /notifikasi:
+    get:
+      tags:
+      - Notifikasi
+      summary: Daftar notifikasi milik sendiri
+      operationId: get_notifikasi
+      parameters:
+      - name: belum_dibaca
+        in: query
+        schema:
+          type: boolean
+      - $ref: '#/components/parameters/PageParam'
+      - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        "200":
+          description: Daftar notifikasi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notifikasi'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+      x-priority: P2
+  /notifikasi/{id}/baca:
+    patch:
+      tags:
+      - Notifikasi
+      summary: Tandai notifikasi sudah dibaca
+      operationId: patch_notifikasi_id_baca
+      parameters:
+      - $ref: '#/components/parameters/IdPath'
+      responses:
+        "200":
+          description: Ditandai dibaca
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Notifikasi'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P2
+  /admin/dashboard:
+    get:
+      tags:
+      - Admin
+      summary: Ringkasan dashboard
+      operationId: get_admin_dashboard
+      description: '**Khusus admin.** '
+      responses:
+        "200":
+          description: Ringkasan data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Dashboard'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-priority: P3
+  /admin/kendaraan:
+    post:
+      tags:
+      - Admin
+      summary: Tambah kendaraan
+      operationId: post_admin_kendaraan
+      description: '**Khusus admin.** Data kendaraan dikirim sebagai JSON. Foto diunggah lewat endpoint
+        foto di bawah.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KendaraanInput'
+      responses:
+        "201":
+          description: Kendaraan dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Kendaraan'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+      x-priority: P1
+  /admin/kendaraan/{id}:
+    put:
+      tags:
+      - Admin
+      summary: Ubah data kendaraan (termasuk harga dan status stok)
+      operationId: put_admin_kendaraan_id
+      description: '**Khusus admin.** '
+      parameters:
+      - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KendaraanInput'
+      responses:
+        "200":
+          description: Kendaraan diperbarui
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Kendaraan'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P1
+    delete:
+      tags:
+      - Admin
+      summary: Hapus kendaraan
+      operationId: delete_admin_kendaraan_id
+      description: '**Khusus admin.** '
+      parameters:
+      - $ref: '#/components/parameters/IdPath'
+      responses:
+        "200":
+          description: Kendaraan dihapus
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P1
+  /admin/kendaraan/{id}/foto:
+    post:
+      tags:
+      - Admin
+      summary: Upload foto kendaraan
+      operationId: post_admin_kendaraan_id_foto
+      description: '**Khusus admin.** Dipisah dari PUT karena Laravel tidak membaca multipart pada method
+        PUT.'
+      parameters:
+      - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - foto
+              properties:
+                foto:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: Foto tersimpan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Kendaraan'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P1
+  /admin/booking:
+    get:
+      tags:
+      - Admin
+      summary: Daftar semua booking
+      operationId: get_admin_booking
+      description: '**Khusus admin.** '
+      parameters:
+      - name: status_booking
+        in: query
+        schema:
+          type: string
+          enum:
+          - aktif
+          - selesai
+          - dibatalkan
+      - $ref: '#/components/parameters/PageParam'
+      - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        "200":
+          description: Daftar booking
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Booking'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-priority: P1
+  /admin/transaksi-beli:
+    get:
+      tags:
+      - Admin
+      summary: Daftar semua transaksi beli
+      operationId: get_admin_transaksi_beli
+      description: '**Khusus admin.** '
+      parameters:
+      - name: status_transaksi
+        in: query
+        schema:
+          $ref: '#/components/schemas/StatusTransaksi'
+      - $ref: '#/components/parameters/PageParam'
+      - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        "200":
+          description: Daftar transaksi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TransaksiBeli'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-priority: P1
+  /admin/pembayaran/{id}/validasi:
+    patch:
+      tags:
+      - Admin
+      summary: Validasi pembayaran
+      operationId: patch_admin_pembayaran_id_validasi
+      description: '**Khusus admin.** `valid: true` → pembayaran `valid`, transaksi `diterima`, stok `terjual`,
+        booking `selesai`. `valid: false` → pembayaran `tidak_valid`, transaksi `menunggu_pembayaran_ulang`,
+        notifikasi koreksi dikirim ke customer. Perubahan status dicatat di `riwayat_status`.'
+      parameters:
+      - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ValidasiPembayaran'
+      responses:
+        "200":
+          description: Validasi tersimpan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Pembayaran'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P1
+  /admin/pengajuan:
+    get:
+      tags:
+      - Admin
+      summary: Daftar semua pengajuan jual/tukar tambah
+      operationId: get_admin_pengajuan
+      description: '**Khusus admin.** '
+      parameters:
+      - name: tipe_pengajuan
+        in: query
+        schema:
+          type: string
+          enum:
+          - jual
+          - tukar_tambah
+      - name: status_pengajuan
+        in: query
+        schema:
+          $ref: '#/components/schemas/StatusPengajuan'
+      - $ref: '#/components/parameters/PageParam'
+      - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        "200":
+          description: Daftar pengajuan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Pengajuan'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-priority: P2
+  /admin/pengajuan/{id}/penawaran:
+    post:
+      tags:
+      - Admin
+      summary: Kirim penawaran ke customer
+      operationId: post_admin_pengajuan_id_penawaran
+      description: '**Khusus admin.** Admin mengisi `taksiran_harga`. Untuk **jual**, penawaran = taksiran
+        (Ht). Untuk **tukar tambah**, server menghitung selisih S = harga kendaraan tujuan (Hb) − Ht dan
+        menyimpannya sebagai `nominal_penawaran`. Status pengajuan jadi `menunggu_persetujuan` dan customer
+        dikirimi notifikasi.'
+      parameters:
+      - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PenawaranCreate'
+      responses:
+        "201":
+          description: Penawaran dikirim
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Penawaran'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "422":
+          $ref: '#/components/responses/ValidationError'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-priority: P2
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Token dari /auth/login (Laravel Sanctum)
+  parameters:
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        example: 1
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PerPageParam:
+      name: per_page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 12
+  responses:
+    Unauthorized:
+      description: Belum login atau token tidak valid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            message: Unauthenticated.
+    Forbidden:
+      description: Bukan admin
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            message: Anda tidak memiliki akses.
+    NotFound:
+      description: Data tidak ditemukan
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            message: Data tidak ditemukan.
+    ValidationError:
+      description: Validasi gagal
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            message: Data yang dikirim tidak valid.
+            errors:
+              email:
+              - Email wajib diisi.
+    StokHabis:
+      description: Stok habis / sudah dibooking
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            message: Stok habis. Kendaraan sudah dibooking atau terjual.
+  schemas:
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Pesan error
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    PaginationMeta:
+      type: object
+      properties:
+        current_page:
+          type: integer
+          example: 1
+        per_page:
+          type: integer
+          example: 12
+        total:
+          type: integer
+          example: 48
+        last_page:
+          type: integer
+          example: 4
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: Budi Santoso
+        email:
+          type: string
+          format: email
+          example: budi@example.com
+        role:
+          type: string
+          enum:
+          - customer
+          - admin
+          example: customer
+        no_telepon:
+          type: string
+          example: "081234567890"
+        alamat:
+          type: string
+          example: Jl. Soekarno Hatta No. 10, Malang
+    RegisterRequest:
+      type: object
+      required:
+      - name
+      - email
+      - password
+      - password_confirmation
+      properties:
+        name:
+          type: string
+          example: Budi Santoso
+        email:
+          type: string
+          format: email
+          example: budi@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: rahasia123
+        password_confirmation:
+          type: string
+          format: password
+          example: rahasia123
+        no_telepon:
+          type: string
+          example: "081234567890"
+        alamat:
+          type: string
+          example: Jl. Soekarno Hatta No. 10, Malang
+    LoginRequest:
+      type: object
+      required:
+      - email
+      - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: budi@example.com
+        password:
+          type: string
+          format: password
+          example: rahasia123
+    AuthData:
+      type: object
+      properties:
+        token:
+          type: string
+          example: 1|AbCdEfGhIjKlMnOpQrStUvWxYz
+        token_type:
+          type: string
+          example: Bearer
+        user:
+          $ref: '#/components/schemas/User'
+    StatusStok:
+      type: string
+      enum:
+      - tersedia
+      - dibooking
+      - terjual
+      example: tersedia
+    StatusTransaksi:
+      type: string
+      enum:
+      - menunggu_pembayaran
+      - menunggu_validasi
+      - menunggu_pembayaran_ulang
+      - diterima
+      - dibatalkan
+      example: menunggu_validasi
+    StatusPengajuan:
+      type: string
+      enum:
+      - menunggu_taksiran
+      - menunggu_persetujuan
+      - deal
+      - batal
+      example: menunggu_taksiran
+    Kendaraan:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 12
+        jenis_kendaraan:
+          type: string
+          enum:
+          - mobil
+          - motor
+          example: mobil
+        merk:
+          type: string
+          example: Honda
+        model:
+          type: string
+          example: Brio RS
+        tahun:
+          type: integer
+          example: 2020
+        harga:
+          type: integer
+          example: 135000000
+        deskripsi:
+          type: string
+          example: Kondisi terawat, pajak hidup, service rutin di bengkel resmi.
+        foto:
+          type: string
+          format: uri
+          nullable: true
+          example: http://localhost:8000/storage/kendaraan/brio-rs.jpg
+        status_stok:
+          $ref: '#/components/schemas/StatusStok'
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-22T08:00:00Z'
+        updated_at:
+          type: string
+          format: date-time
+          example: '2026-10-22T08:00:00Z'
+    KendaraanInput:
+      type: object
+      required:
+      - jenis_kendaraan
+      - merk
+      - model
+      - tahun
+      - harga
+      properties:
+        jenis_kendaraan:
+          type: string
+          enum:
+          - mobil
+          - motor
+          example: mobil
+        merk:
+          type: string
+          example: Honda
+        model:
+          type: string
+          example: Brio RS
+        tahun:
+          type: integer
+          example: 2020
+        harga:
+          type: integer
+          minimum: 0
+          example: 135000000
+        deskripsi:
+          type: string
+          example: Kondisi terawat, pajak hidup.
+        status_stok:
+          $ref: '#/components/schemas/StatusStok'
+    BookingCreate:
+      type: object
+      required:
+      - kendaraan_id
+      properties:
+        kendaraan_id:
+          type: integer
+          example: 12
+    Booking:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 3
+        user_id:
+          type: integer
+          example: 1
+        kendaraan_id:
+          type: integer
+          example: 12
+        kendaraan:
+          $ref: '#/components/schemas/Kendaraan'
+        tanggal_booking:
+          type: string
+          format: date-time
+          example: '2026-10-22T09:30:00Z'
+        status_booking:
+          type: string
+          enum:
+          - aktif
+          - selesai
+          - dibatalkan
+          example: aktif
+    TransaksiCreate:
+      type: object
+      required:
+      - booking_id
+      - metode_bayar
+      - nama_penerima
+      - no_telp_penerima
+      - alamat_kirim
+      properties:
+        booking_id:
+          type: integer
+          example: 3
+        metode_bayar:
+          type: string
+          enum:
+          - transfer
+          - cash
+          example: transfer
+        nama_penerima:
+          type: string
+          example: Budi Santoso
+        no_telp_penerima:
+          type: string
+          example: "081234567890"
+        alamat_kirim:
+          type: string
+          example: Jl. Soekarno Hatta No. 10, Malang
+    TransaksiBeli:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 5
+        user_id:
+          type: integer
+          example: 1
+        kendaraan_id:
+          type: integer
+          example: 12
+        booking_id:
+          type: integer
+          nullable: true
+          example: 3
+        metode_bayar:
+          type: string
+          enum:
+          - transfer
+          - cash
+          example: transfer
+        nama_penerima:
+          type: string
+          example: Budi Santoso
+        no_telp_penerima:
+          type: string
+          example: "081234567890"
+        alamat_kirim:
+          type: string
+          example: Jl. Soekarno Hatta No. 10, Malang
+        status_transaksi:
+          $ref: '#/components/schemas/StatusTransaksi'
+        kendaraan:
+          $ref: '#/components/schemas/Kendaraan'
+        pembayaran:
+          type: array
+          items:
+            $ref: '#/components/schemas/Pembayaran'
+    PembayaranUpload:
+      type: object
+      required:
+      - nominal
+      - bukti_bayar
+      properties:
+        nominal:
+          type: integer
+          example: 135000000
+        bukti_bayar:
+          type: string
+          format: binary
+          description: File gambar jpg/png, maks 2 MB
+    Pembayaran:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 7
+        transaksi_beli_id:
+          type: integer
+          example: 5
+        nominal:
+          type: integer
+          example: 135000000
+        waktu_bayar:
+          type: string
+          format: date-time
+          example: '2026-10-22T10:15:00Z'
+        bukti_bayar:
+          type: string
+          format: uri
+          nullable: true
+          example: http://localhost:8000/storage/bukti/bukti-5.jpg
+        status_pembayaran:
+          type: string
+          enum:
+          - menunggu_validasi
+          - valid
+          - tidak_valid
+          example: menunggu_validasi
+        catatan_admin:
+          type: string
+          nullable: true
+    ValidasiPembayaran:
+      type: object
+      required:
+      - valid
+      properties:
+        valid:
+          type: boolean
+          example: true
+        catatan:
+          type: string
+          description: Wajib diisi jika valid = false
+          example: Nominal tidak sesuai, mohon upload ulang.
+    PengajuanCreate:
+      type: object
+      required:
+      - tipe_pengajuan
+      - jenis_kendaraan_lama
+      - merek_lama
+      - model_lama
+      - tahun_lama
+      - foto_lama
+      properties:
+        tipe_pengajuan:
+          type: string
+          enum:
+          - jual
+          - tukar_tambah
+          example: tukar_tambah
+        target_kendaraan_id:
+          type: integer
+          description: Wajib jika tukar_tambah
+          example: 12
+        jenis_kendaraan_lama:
+          type: string
+          enum:
+          - motor
+          - mobil
+          example: motor
+        merek_lama:
+          type: string
+          example: Yamaha
+        model_lama:
+          type: string
+          example: Mio
+        tahun_lama:
+          type: integer
+          example: 2016
+        deskripsi_lama:
+          type: string
+          example: Mesin halus, ada lecet di bodi kiri.
+        alamat_inspeksi:
+          type: string
+          example: Jl. Veteran No. 5, Malang
+        foto_lama:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            format: binary
+    FotoPengajuan:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        file_foto:
+          type: string
+          format: uri
+          example: http://localhost:8000/storage/pengajuan/foto-1.jpg
+    Penawaran:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 2
+        pengajuan_id:
+          type: integer
+          example: 4
+        nominal_penawaran:
+          type: integer
+          example: 8500000
+        tanggal_penawaran:
+          type: string
+          format: date-time
+          example: '2026-10-23T09:00:00Z'
+        status_penawaran:
+          type: string
+          enum:
+          - menunggu_respon
+          - disetujui
+          - ditolak
+          example: menunggu_respon
+    Pengajuan:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 4
+        user_id:
+          type: integer
+          example: 1
+        tipe_pengajuan:
+          type: string
+          enum:
+          - jual
+          - tukar_tambah
+          example: tukar_tambah
+        target_kendaraan_id:
+          type: integer
+          nullable: true
+          example: 12
+        jenis_kendaraan_lama:
+          type: string
+          enum:
+          - motor
+          - mobil
+          example: motor
+        merek_lama:
+          type: string
+          example: Yamaha
+        model_lama:
+          type: string
+          example: Mio
+        tahun_lama:
+          type: integer
+          example: 2016
+        deskripsi_lama:
+          type: string
+          example: Mesin halus, ada lecet di bodi kiri.
+        alamat_inspeksi:
+          type: string
+          nullable: true
+          example: Jl. Veteran No. 5, Malang
+        taksiran_harga:
+          type: integer
+          nullable: true
+          example: 6000000
+        status_pengajuan:
+          $ref: '#/components/schemas/StatusPengajuan'
+        foto:
+          type: array
+          items:
+            $ref: '#/components/schemas/FotoPengajuan'
+        penawaran:
+          type: array
+          items:
+            $ref: '#/components/schemas/Penawaran'
+    PenawaranCreate:
+      type: object
+      required:
+      - taksiran_harga
+      properties:
+        taksiran_harga:
+          type: integer
+          minimum: 0
+          example: 6000000
+    ResponPenawaran:
+      type: object
+      required:
+      - setuju
+      properties:
+        setuju:
+          type: boolean
+          example: true
+    Notifikasi:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 9
+        judul:
+          type: string
+          example: Pembayaran divalidasi
+        pesan:
+          type: string
+          example: Pembayaran untuk Honda Brio RS sudah diterima.
+        tipe:
+          type: string
+          example: pembayaran
+        referensi_id:
+          type: integer
+          example: 5
+        dibaca_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-22T11:00:00Z'
+    Dashboard:
+      type: object
+      properties:
+        total_kendaraan:
+          type: integer
+          example: 40
+        kendaraan_tersedia:
+          type: integer
+          example: 28
+        booking_aktif:
+          type: integer
+          example: 5
+        pembayaran_menunggu_validasi:
+          type: integer
+          example: 3
+        pengajuan_menunggu_taksiran:
+          type: integer
+          example: 2
